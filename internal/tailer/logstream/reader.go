@@ -95,9 +95,14 @@ func (lr *LineReader) send(ctx context.Context) bool {
 }
 
 // Finish sends the current accumulated line to the end of the buffer, despite
-// there being no closing newline.
+// there being no closing newline, and empties the buffer.  Message oriented
+// sources call it after every message so that a record that doesn't end in a
+// newline isn't concatenated with the start of the next one; stream oriented
+// sources call it once at end of stream.
 func (lr *LineReader) Finish(ctx context.Context) {
 	line := string(lr.buf[lr.off:])
+	lr.buf = lr.buf[:0]
+	lr.off = 0
 	if len(line) == 0 {
 		return
 	}

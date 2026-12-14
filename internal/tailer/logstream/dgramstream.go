@@ -98,6 +98,11 @@ func (ds *dgramStream) stream(ctx context.Context, wg *sync.WaitGroup, waker wak
 			if n > 0 {
 				total += n
 
+				// A datagram is a whole message, so the end of the read is
+				// the end of a record even when the sender didn't terminate
+				// it with a newline.
+				lr.Finish(ctx)
+
 				// No error implies more to read, so restart the loop.
 				if err == nil && ctx.Err() == nil {
 					continue

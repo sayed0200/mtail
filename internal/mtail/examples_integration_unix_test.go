@@ -6,6 +6,7 @@
 package mtail_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -151,8 +152,23 @@ func TestFileSocketStreamComparison(t *testing.T) {
 						testutil.FatalIfErr(t, err)
 						s, err := net.DialUnix(scheme, nil, &net.UnixAddr{Name: sockName, Net: scheme})
 						testutil.FatalIfErr(t, err)
-						n, err := io.Copy(s, source)
-						testutil.FatalIfErr(t, err)
+						var n int64
+						if scheme == "unixgram" {
+							// One datagram is one log record, so write a
+							// record per datagram rather than letting io.Copy
+							// cut the file up on read buffer boundaries.
+							scanner := bufio.NewScanner(source)
+							scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+							for scanner.Scan() {
+								w, err := fmt.Fprintln(s, scanner.Text())
+								testutil.FatalIfErr(t, err)
+								n += int64(w)
+							}
+							testutil.FatalIfErr(t, scanner.Err())
+						} else {
+							n, err = io.Copy(s, source)
+							testutil.FatalIfErr(t, err)
+						}
 						glog.Infof("Copied %d bytes into socket", n)
 						if scheme == "unixgram" {
 							// Write zero bytes after Stop is called to signal that this is the "end of the stream".

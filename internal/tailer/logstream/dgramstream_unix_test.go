@@ -123,3 +123,53 @@ func TestDgramStreamReadCompletedBecauseCancel(t *testing.T) {
 		}))
 	}
 }
+
+func TestDgramStreamDatagramIsARecordBoundary(t *testing.T) {
+	for _, scheme := range []string{"unixgram", "udp"} {
+		scheme := scheme
+		t.Run(scheme, testutil.TimeoutTest(dgramTimeout, func(t *testing.T) { //nolint:thelper
+			var wg sync.WaitGroup
+
+			var addr string
+			switch scheme {
+			case "unixgram":
+				tmpDir := testutil.TestTempDir(t)
+				addr = filepath.Join(tmpDir, "sock")
+			case "udp":
+				addr = fmt.Sprintf("[::]:%d", testutil.FreePort(t))
+			default:
+				t.Fatalf("bad scheme %s", scheme)
+			}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			waker := waker.NewTestAlways()
+
+			sockName := scheme + "://" + addr
+			ds, err := logstream.New(ctx, &wg, waker, sockName, logstream.OneShotEnabled)
+			testutil.FatalIfErr(t, err)
+
+			expected := []*logline.LogLine{
+				{Context: context.TODO(), Filename: sockName, Line: "1"},
+				{Context: context.TODO(), Filename: sockName, Line: "2"},
+			}
+			checkLineDiff := testutil.ExpectLinesReceivedNoDiff(t, expected, ds.Lines())
+
+			s, err := net.Dial(scheme, addr)
+			testutil.FatalIfErr(t, err)
+
+			// A datagram that doesn't end in a newline is still a whole record.
+			_, err = s.Write([]byte("1"))
+			testutil.FatalIfErr(t, err)
+			_, err = s.Write([]byte("2\n"))
+			testutil.FatalIfErr(t, err)
+
+			_, err = s.Write([]byte{})
+			testutil.FatalIfErr(t, err)
+
+			wg.Wait()
+
+			checkLineDiff()
+		}))
+	}
+}
